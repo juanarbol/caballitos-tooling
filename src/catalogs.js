@@ -156,6 +156,21 @@ export function projectRow(row, header) {
   return header.map((key) => (row[key] === undefined ? '' : row[key]));
 }
 
+function normalizeHeader(value) {
+  return stripAccents(cleanText(value)).toUpperCase();
+}
+
+function isReadStatus(value) {
+  return stripAccents(cleanText(value)).toLowerCase() === 'leido';
+}
+
+function normalizeConditionTag(value) {
+  const cleaned = cleanText(value);
+  if (!cleaned) return '';
+  if (isReadStatus(cleaned)) return 'LEÍDO';
+  return cleaned;
+}
+
 function getOriginValue(consignmentType, vendor) {
   if (consignmentType === 'virtual') return `CONSIGNACION ${vendor} VIRTUAL`;
   if (consignmentType === 'consignment') return `CONSIGNACION ${vendor}`;
@@ -364,6 +379,112 @@ export const catalogs = {
       return shouldSkipQuantity(book.bodega, threshold);
     },
   },
+  caballitos: {
+    label: 'Caballitos',
+    vendor: 'CABALLITOS',
+    status: 'active',
+    fileName: 'caballitos_import.csv',
+    readCatalog(rows) {
+      const headerRowIndex = rows.findIndex((row) => {
+        if (!Array.isArray(row)) return false;
+        const normalized = row.map((cell) => normalizeHeader(cell));
+        return normalized.includes('ISBN') && normalized.includes('TITULO');
+      });
+      const startIndex = headerRowIndex >= 0 ? headerRowIndex + 1 : 0;
+      const header = (headerRowIndex >= 0 ? rows[headerRowIndex] : []).map((h) => normalizeHeader(h));
+      const col = (name) => header.indexOf(name);
+
+      const idx = {
+        isbn: col('ISBN'),
+        titulo: col('TITULO'),
+        autor: col('AUTOR'),
+        editorial: col('EDITORIAL'),
+        categoria: col('CATEGORIA'),
+        estado: col('ESTADO'),
+        proveedor: col('PROVEEDOR'),
+        costo: col('COSTO'),
+        precio: col('PVP'),
+        cantidad: col('CANTIDAD'),
+        linkImagen: col('IMAGEN'),
+      };
+
+      return rows.slice(startIndex).map((row) => ({
+        isbn: cleanText(row[idx.isbn]),
+        titulo: cleanText(row[idx.titulo]),
+        autor: cleanText(row[idx.autor]),
+        editorial: cleanText(row[idx.editorial]),
+        categoria: cleanText(row[idx.categoria]),
+        estado: cleanText(row[idx.estado]),
+        proveedor: cleanText(row[idx.proveedor]),
+        costo: toNumber(row[idx.costo]),
+        precio: toNumber(row[idx.precio]),
+        cantidad: toNumber(row[idx.cantidad]),
+        linkImagen: cleanText(row[idx.linkImagen]),
+      }));
+    },
+    convertRow(book, seenHandles, seenSkus, consignmentType = 'none', status = this.status) {
+      const title = book.titulo;
+      const isbnDigits = digitsOnly(book.isbn);
+      const barcode = isbnDigits;
+      const consignmentSuffix = consignmentType === 'virtual' ? 'CONSIG-VIRTUAL' : 'CONSIG';
+      const handleBase = [
+        slugify(title) || slugify(book.editorial) || 'producto',
+        consignmentType === 'none' ? '' : slugify(this.vendor),
+        consignmentType === 'none' ? '' : consignmentSuffix.toLowerCase(),
+      ].filter(Boolean).join('-');
+      const handle = makeUnique(handleBase, seenHandles, isbnDigits.slice(-6) || slugify(book.editorial) || 'caballitos');
+      const skuBase = consignmentType === 'none'
+        ? `${this.vendor}-${isbnDigits || slugify(title) || 'CONV'}`
+        : `${this.vendor}-${isbnDigits || slugify(title) || 'CONV'}-${consignmentSuffix}`;
+      const sku = makeUnique(skuBase, seenSkus);
+      const originValue = getOriginValue(consignmentType, this.vendor);
+      const bodyHtml = toBodyHtml(title);
+      const seoDescription = cleanText(`${book.autor} ${book.editorial}` || title).slice(0, 320);
+      const tags = [book.autor, book.categoria, normalizeConditionTag(book.estado)].filter(Boolean).join(', ');
+      const isRead = isReadStatus(book.estado) ? 'true' : LEIDO;
+
+      return {
+        Handle: handle,
+        Title: title,
+        'Body (HTML)': bodyHtml,
+        Vendor: getVendorName(consignmentType, this.vendor),
+        'Product Category': PRODUCT_CATEGORY,
+        Type: TYPE,
+        Tags: tags,
+        Published: PUBLISHED,
+        'Option1 Name': OPTION1_NAME,
+        'Option1 Value': originValue,
+        'Variant SKU': sku,
+        'Variant Grams': '',
+        'Variant Inventory Tracker': INVENTORY_TRACKER,
+        'Variant Inventory Qty': book.cantidad || 0,
+        'Variant Inventory Policy': INVENTORY_POLICY,
+        'Variant Fulfillment Service': FULFILLMENT_SERVICE,
+        'Variant Price': book.precio ? book.precio.toFixed(2) : '',
+        'Variant Requires Shipping': REQUIRES_SHIPPING,
+        'Variant Taxable': TAXABLE,
+        'Variant Barcode': barcode,
+        'Image Src': book.linkImagen,
+        'Image Position': book.linkImagen ? IMAGE_POSITION : '',
+        'Image Alt Text': title,
+        'Gift Card': GIFT_CARD,
+        'SEO Title': title,
+        'SEO Description': seoDescription,
+        'Páginas (product.metafields.book.pages)': '',
+        'Editorial (product.metafields.book.publisher)': book.editorial,
+        'Leído (product.metafields.book.read)': isRead,
+        'Proveedor (product.metafields.book.vendor)': this.vendor,
+        'Autor (product.metafields.custom.author)': book.autor,
+        'Variant Weight Unit': WEIGHT_UNIT,
+        'Cost per item': book.costo > 0 ? book.costo.toFixed(2) : '',
+        Status: status,
+      };
+    },
+    shouldSkip(book, threshold = 1) {
+      if (!book.titulo || !book.precio || book.precio <= 0) return true;
+      return shouldSkipQuantity(book.cantidad, threshold);
+    },
+  },
 };
 
 export function buildCatalogCsv(workbook, catalogKey, options = {}) {
@@ -400,6 +521,12 @@ export function buildCatalogCsv(workbook, catalogKey, options = {}) {
   return { csvText: lines.join(''), fileName: catalog.fileName, count };
 }
 
+const REQUIRED_COLUMNS = {
+  icaro: ['ISBN', 'NOMBRE LIBRO', 'AUTOR', 'EDITORIAL', 'CANTIDAD', 'PVP'],
+  siglo: ['ISBN', 'TITULO', 'AUTOR', 'EDITORIAL', 'PRECIO', 'BODEGA'],
+  caballitos: ['ISBN', 'TITULO', 'AUTOR', 'EDITORIAL', 'CATEGORIA', 'ESTADO', 'PROVEEDOR', 'PVP', 'CANTIDAD'],
+};
+
 export function validateCatalogSchema(rows, catalogKey) {
   const catalog = catalogs[catalogKey];
   if (!catalog) {
@@ -410,12 +537,20 @@ export function validateCatalogSchema(rows, catalogKey) {
     return { valid: false, errors: ['Empty workbook'] };
   }
 
-  const required = catalogKey === 'icaro'
-    ? ['ISBN', 'NOMBRE LIBRO', 'AUTOR', 'EDITORIAL', 'CANTIDAD', 'PVP']
-    : ['ISBN', 'TITULO', 'AUTOR', 'EDITORIAL', 'PRECIO', 'BODEGA'];
+  const required = REQUIRED_COLUMNS[catalogKey] || [];
+  let header = [];
+  let bestMatches = 0;
 
-  const headerRow = rows.find((row) => Array.isArray(row) && row.some((cell) => required.includes(cleanText(cell))));
-  const header = Array.isArray(headerRow) ? headerRow.map((h) => cleanText(h)) : [];
+  for (const row of rows) {
+    if (!Array.isArray(row)) continue;
+    const normalized = row.map((cell) => normalizeHeader(cell));
+    const matches = required.filter((key) => normalized.includes(key)).length;
+    if (matches > bestMatches) {
+      bestMatches = matches;
+      header = normalized;
+    }
+  }
+
   const missing = required.filter((key) => !header.includes(key));
 
   return {

@@ -6,6 +6,7 @@ Esta son una serie de herramientas web de utileria para los caballitos del diabl
 
 * Converter de Icaro a Shopify
 * Converter de Siglo a Shopify
+* Converter de Caballitos a Shopify
 
 ## Deploy a GitHub Pages
 

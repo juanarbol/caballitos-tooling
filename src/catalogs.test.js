@@ -40,6 +40,24 @@ describe('catalog schema validation', () => {
 
     expect(validateCatalogSchema(rows, 'siglo')).toEqual({ valid: true, errors: [] });
   });
+
+  it('accepts a valid Caballitos workbook header with trailing whitespace', () => {
+    const rows = [
+      ['ISBN', 'TITULO', 'AUTOR', 'EDITORIAL  ', 'CATEGORIA', 'ESTADO', 'PROVEEDOR', 'COSTO', 'PVP', 'CANTIDAD', 'IMAGEN '],
+      ['00599', 'LA COLUMNA DE LEO', 'LEÓN DE GREIFF', 'AUTORES ANTIOQUEÑOS', 'LITERATURA COLOMBIANA', 'LEIDO ', 'CABALLITOS', '', '30000', '0', ''],
+    ];
+
+    expect(validateCatalogSchema(rows, 'caballitos')).toEqual({ valid: true, errors: [] });
+  });
+
+  it('rejects a missing column for Caballitos', () => {
+    const rows = [
+      ['ISBN', 'TITULO', 'AUTOR', 'EDITORIAL', 'CATEGORIA', 'ESTADO', 'PROVEEDOR', 'CANTIDAD'],
+      ['00599', 'LA COLUMNA DE LEO', 'LEÓN DE GREIFF', 'AUTORES ANTIOQUEÑOS', 'LITERATURA COLOMBIANA', 'LEIDO ', 'CABALLITOS', '1'],
+    ];
+
+    expect(validateCatalogSchema(rows, 'caballitos').valid).toBe(false);
+  });
 });
 
 describe('catalog conversion', () => {
@@ -81,21 +99,60 @@ describe('catalog conversion', () => {
     expect(result.csvText).toContain(',SIGLO,');
   });
 
+  it('builds Caballitos CSV rows for a valid workbook matching dump structure', () => {
+    const wb = XLSX.utils.book_new();
+    const rows = [
+      ['ISBN', 'TITULO', 'AUTOR', 'EDITORIAL  ', 'CATEGORIA', 'ESTADO', 'PROVEEDOR', 'COSTO', 'PVP', 'CANTIDAD', 'IMAGEN '],
+      ['00599', 'LA COLUMNA DE LEO', 'LEÓN DE GREIFF', 'AUTORES ANTIOQUEÑOS', 'LITERATURA COLOMBIANA', 'LEIDO ', 'CABALLITOS', '', '30000', '0', ''],
+      ['00608', 'VENTARRÓN', 'JOSÉ RESTREPO JARAMILLO', 'AUTORES ANTIOQUEÑOS', 'LITERATURA COLOMBIANA', 'LEÍDO', 'CABALLITOS', '15000', '25000', '2', 'https://example.com/ventarron.jpg'],
+    ];
+    const sheet = XLSX.utils.aoa_to_sheet(rows);
+    XLSX.utils.book_append_sheet(wb, sheet, 'Catalogo');
+
+    const result = buildCatalogCsv(wb, 'caballitos');
+    expect(result.fileName).toBe('caballitos_import.csv');
+    expect(result.count).toBe(2);
+    expect(result.csvText).toContain('\nla-columna-de-leo,LA COLUMNA DE LEO,');
+    expect(result.csvText).toContain('\nventarron,VENTARRÓN,');
+    expect(result.csvText).toContain('CABALLITOS-00599');
+    expect(result.csvText).toContain('CABALLITOS-00608');
+    expect(result.csvText).toContain('Procedencia,PROPIO,');
+    expect(result.csvText).toContain(',CABALLITOS,');
+    expect(result.csvText).toContain('"LEÓN DE GREIFF, LITERATURA COLOMBIANA, LEÍDO"');
+    expect(result.csvText).toContain('"JOSÉ RESTREPO JARAMILLO, LITERATURA COLOMBIANA, LEÍDO"');
+    expect(result.csvText).toContain(',30000.00,');
+    expect(result.csvText).toContain(',25000.00,');
+    expect(result.csvText).toContain(',15000.00,active\n');
+    expect(result.csvText).toContain('https://example.com/ventarron.jpg,1,VENTARRÓN');
+
+    const parsedBooks = catalogs.caballitos.readCatalog(rows);
+    const convertedRow = catalogs.caballitos.convertRow(parsedBooks[0], new Set(), new Set());
+    expect(convertedRow['Leído (product.metafields.book.read)']).toBe('true');
+    expect(convertedRow['Proveedor (product.metafields.book.vendor)']).toBe('CABALLITOS');
+    expect(convertedRow['Editorial (product.metafields.book.publisher)']).toBe('AUTORES ANTIOQUEÑOS');
+  });
+
   it.each([
     ['icaro', 'ICARO', 'ICARO-9781234567890-CONSIG', 'ICARO-9781234567890-CONSIG-VIRTUAL', 'mi-libro-icaro-consig', 'mi-libro-icaro-consig-virtual'],
     ['siglo', 'SIGLO', 'SIGLO-9781234567890-CONSIG', 'SIGLO-9781234567890-CONSIG-VIRTUAL', 'libro-del-siglo-siglo-consig', 'libro-del-siglo-siglo-consig-virtual'],
+    ['caballitos', 'CABALLITOS', 'CABALLITOS-00599-CONSIG', 'CABALLITOS-00599-CONSIG-VIRTUAL', 'la-columna-de-leo-caballitos-consig', 'la-columna-de-leo-caballitos-consig-virtual'],
   ])('uses the selected consignment SKU, handle, and origin for %s', (catalogKey, vendor, consignmentSku, virtualSku, consignmentHandle, virtualHandle) => {
     const wb = XLSX.utils.book_new();
-    const rows = catalogKey === 'icaro'
-      ? [
+    const rowsByCatalog = {
+      icaro: [
         ['ISBN', 'AÑO', 'CATEGORIA', 'NOMBRE LIBRO', 'AUTOR', 'EDITORIAL', 'CANTIDAD', 'PVP', 'link imagen'],
         ['9781234567890', '', 'ADMINISTRACION', 'Mi libro', 'Autor X', 'Editorial Y', '1', '12000', ''],
-      ]
-      : [
+      ],
+      siglo: [
         ['ISBN', 'CODIGO', 'TITULO', 'AUTOR', 'EDITORIAL', 'BODEGA', 'PRECIO', 'LINK_IMAGEN', 'RESEÑA'],
         ['9781234567890', 'A-100', 'Libro del siglo', 'Autor Z', 'Editorial W', '1', '15000', '', ''],
-      ];
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), 'Catalogo');
+      ],
+      caballitos: [
+        ['ISBN', 'TITULO', 'AUTOR', 'EDITORIAL  ', 'CATEGORIA', 'ESTADO', 'PROVEEDOR', 'COSTO', 'PVP', 'CANTIDAD', 'IMAGEN '],
+        ['00599', 'LA COLUMNA DE LEO', 'LEÓN DE GREIFF', 'AUTORES ANTIOQUEÑOS', 'LITERATURA COLOMBIANA', 'LEIDO ', 'CABALLITOS', '', '30000', '1', ''],
+      ],
+    };
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rowsByCatalog[catalogKey]), 'Catalogo');
 
     const consignmentResult = buildCatalogCsv(wb, catalogKey, { consignmentType: 'consignment' });
     const virtualResult = buildCatalogCsv(wb, catalogKey, { consignmentType: 'virtual' });
@@ -127,7 +184,7 @@ describe('catalog conversion', () => {
     expect(result.csvText).toContain('Handle,Title');
   });
 
-  it('exposes both catalog handlers', () => {
-    expect(Object.keys(catalogs)).toEqual(['icaro', 'siglo']);
+  it('exposes all catalog handlers', () => {
+    expect(Object.keys(catalogs)).toEqual(['icaro', 'siglo', 'caballitos']);
   });
 });
