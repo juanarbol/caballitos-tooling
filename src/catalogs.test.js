@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { validateCatalogSchema, buildCatalogCsv, catalogs } from './catalogs';
+import { validateCatalogSchema, detectCatalogKey, buildCatalogCsv, catalogs } from './catalogs';
 import * as XLSX from 'xlsx';
 
 describe('catalog schema validation', () => {
@@ -56,7 +56,44 @@ describe('catalog schema validation', () => {
       ['00599', 'LA COLUMNA DE LEO', 'LEÓN DE GREIFF', 'AUTORES ANTIOQUEÑOS', 'LITERATURA COLOMBIANA', 'LEIDO ', 'CABALLITOS', '1'],
     ];
 
-    expect(validateCatalogSchema(rows, 'caballitos').valid).toBe(false);
+    const result = validateCatalogSchema(rows, 'caballitos');
+    expect(result.valid).toBe(false);
+    expect(result.errors[0]).not.toContain('Quieres decir');
+  });
+
+  it('suggests the detected vendor when a file belongs to a different catalog', () => {
+    const caballitosRows = [
+      ['ISBN', 'TITULO', 'AUTOR', 'EDITORIAL  ', 'CATEGORIA', 'ESTADO', 'PROVEEDOR', 'COSTO', 'PVP', 'CANTIDAD', 'IMAGEN '],
+      ['00599', 'LA COLUMNA DE LEO', 'LEÓN DE GREIFF', 'AUTORES ANTIOQUEÑOS', 'LITERATURA COLOMBIANA', 'LEIDO ', 'CABALLITOS', '', '30000', '1', ''],
+    ];
+    const icaroRows = [
+      ['ISBN', 'AÑO', 'CATEGORIA', 'NOMBRE LIBRO', 'AUTOR', 'EDITORIAL', 'CANTIDAD', 'PVP', 'link imagen'],
+      ['9781234567890', '', 'ADMINISTRACION', 'Mi libro', 'Autor X', 'Editorial Y', '3', '12000', ''],
+    ];
+    const sigloRows = [
+      ['ISBN', 'CODIGO', 'TITULO', 'AUTOR', 'EDITORIAL', 'BODEGA', 'PRECIO', 'LINK_IMAGEN', 'RESEÑA'],
+      ['9781234567890', 'A-100', 'Libro del siglo', 'Autor Z', 'Editorial W', '11', '15000', '', ''],
+    ];
+
+    expect(detectCatalogKey(caballitosRows)).toBe('caballitos');
+    expect(detectCatalogKey(icaroRows)).toBe('icaro');
+    expect(detectCatalogKey(sigloRows)).toBe('siglo');
+    expect(detectCatalogKey([['COL1', 'COL2']])).toBeNull();
+
+    const caballitosAsIcaro = validateCatalogSchema(caballitosRows, 'icaro');
+    expect(caballitosAsIcaro.valid).toBe(false);
+    expect(caballitosAsIcaro.suggestedCatalog).toBe('caballitos');
+    expect(caballitosAsIcaro.errors[0]).toContain('¿Quieres decir Caballitos?');
+
+    const icaroAsCaballitos = validateCatalogSchema(icaroRows, 'caballitos');
+    expect(icaroAsCaballitos.valid).toBe(false);
+    expect(icaroAsCaballitos.suggestedCatalog).toBe('icaro');
+    expect(icaroAsCaballitos.errors[0]).toContain('¿Quieres decir Icaro?');
+
+    const sigloAsIcaro = validateCatalogSchema(sigloRows, 'icaro');
+    expect(sigloAsIcaro.valid).toBe(false);
+    expect(sigloAsIcaro.suggestedCatalog).toBe('siglo');
+    expect(sigloAsIcaro.errors[0]).toContain('¿Quieres decir Siglo?');
   });
 });
 
@@ -193,6 +230,9 @@ describe('catalog conversion', () => {
 
     const includeAll = buildCatalogCsv(wb, 'icaro', { skipThreshold: 0 });
     expect(includeAll.count).toBe(3);
+
+    const includeAllNegative = buildCatalogCsv(wb, 'icaro', { skipThreshold: -5 });
+    expect(includeAllNegative.count).toBe(3);
   });
 
   it('exposes all catalog handlers', () => {

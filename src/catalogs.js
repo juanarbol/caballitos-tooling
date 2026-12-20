@@ -88,7 +88,8 @@ export function toNumber(value, fallback = 0) {
 }
 
 export function shouldSkipQuantity(value, threshold = 1) {
-  const safeThreshold = Number.isFinite(threshold) ? Math.max(threshold, 0) : 1;
+  const safeThreshold = Number.isFinite(threshold) ? threshold : 1;
+  if (safeThreshold <= 0) return false;
   const quantity = toNumber(value, 0);
   return quantity < safeThreshold;
 }
@@ -521,6 +522,57 @@ const REQUIRED_COLUMNS = {
   caballitos: ['ISBN', 'TITULO', 'AUTOR', 'EDITORIAL', 'CATEGORIA', 'ESTADO', 'PROVEEDOR', 'PVP', 'CANTIDAD'],
 };
 
+const DISTINCTIVE_COLUMNS = {
+  icaro: ['NOMBRE LIBRO', 'LINK IMAGEN'],
+  siglo: ['BODEGA', 'PRECIO', 'IDBARRAS', 'LINK_IMAGEN', 'RESENA'],
+  caballitos: ['ESTADO', 'PROVEEDOR', 'COSTO', 'IMAGEN'],
+};
+
+function findBestHeaderForColumns(rows, columns) {
+  let header = [];
+  let bestMatches = 0;
+
+  for (const row of rows) {
+    if (!Array.isArray(row)) continue;
+    const normalized = row.map((cell) => normalizeHeader(cell));
+    const matches = columns.filter((key) => normalized.includes(key)).length;
+    if (matches > bestMatches) {
+      bestMatches = matches;
+      header = normalized;
+    }
+  }
+
+  return { header, matches: bestMatches };
+}
+
+export function detectCatalogKey(rows) {
+  if (!Array.isArray(rows) || rows.length === 0) return null;
+
+  const scores = Object.keys(catalogs).map((key) => {
+    const required = REQUIRED_COLUMNS[key] || [];
+    const distinctive = DISTINCTIVE_COLUMNS[key] || [];
+    const { header, matches } = findBestHeaderForColumns(rows, required);
+    const allMatched = required.length > 0 && matches === required.length;
+    const distinctiveMatches = distinctive.filter((col) => header.includes(col)).length;
+    const ratio = required.length > 0 ? matches / required.length : 0;
+
+    return { key, matches, allMatched, distinctiveMatches, ratio };
+  });
+
+  const exactMatches = scores
+    .filter((s) => s.allMatched)
+    .sort((a, b) => b.matches - a.matches);
+  if (exactMatches.length > 0) {
+    return exactMatches[0].key;
+  }
+
+  const heuristicMatches = scores
+    .filter((s) => s.distinctiveMatches > 0 && s.ratio >= 0.5)
+    .sort((a, b) => (b.distinctiveMatches - a.distinctiveMatches) || (b.ratio - a.ratio));
+
+  return heuristicMatches.length > 0 ? heuristicMatches[0].key : null;
+}
+
 export function validateCatalogSchema(rows, catalogKey) {
   const catalog = catalogs[catalogKey];
   if (!catalog) {
@@ -532,23 +584,27 @@ export function validateCatalogSchema(rows, catalogKey) {
   }
 
   const required = REQUIRED_COLUMNS[catalogKey] || [];
-  let header = [];
-  let bestMatches = 0;
-
-  for (const row of rows) {
-    if (!Array.isArray(row)) continue;
-    const normalized = row.map((cell) => normalizeHeader(cell));
-    const matches = required.filter((key) => normalized.includes(key)).length;
-    if (matches > bestMatches) {
-      bestMatches = matches;
-      header = normalized;
-    }
-  }
-
+  const { header } = findBestHeaderForColumns(rows, required);
   const missing = required.filter((key) => !header.includes(key));
 
+  if (missing.length === 0) {
+    return { valid: true, errors: [] };
+  }
+
+  const suggestedKey = detectCatalogKey(rows);
+  if (suggestedKey && suggestedKey !== catalogKey) {
+    const suggestedLabel = catalogs[suggestedKey].label;
+    return {
+      valid: false,
+      suggestedCatalog: suggestedKey,
+      errors: [
+        `Este archivo parece ser del catálogo de ${suggestedLabel}. ¿Quieres decir ${suggestedLabel}? (Faltan columnas requeridas para ${catalog.label}: ${missing.join(', ')})`,
+      ],
+    };
+  }
+
   return {
-    valid: missing.length === 0,
-    errors: missing.length ? [`Faltan columnas requeridas: ${missing.join(', ')}`] : [],
+    valid: false,
+    errors: [`Faltan columnas requeridas: ${missing.join(', ')}`],
   };
 }
