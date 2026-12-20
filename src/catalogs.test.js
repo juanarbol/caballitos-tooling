@@ -109,21 +109,25 @@ describe('catalog conversion', () => {
     const sheet = XLSX.utils.aoa_to_sheet(rows);
     XLSX.utils.book_append_sheet(wb, sheet, 'Catalogo');
 
-    const result = buildCatalogCsv(wb, 'caballitos');
-    expect(result.fileName).toBe('caballitos_import.csv');
-    expect(result.count).toBe(2);
-    expect(result.csvText).toContain('\nla-columna-de-leo,LA COLUMNA DE LEO,');
-    expect(result.csvText).toContain('\nventarron,VENTARRÓN,');
-    expect(result.csvText).toContain('CABALLITOS-00599');
-    expect(result.csvText).toContain('CABALLITOS-00608');
-    expect(result.csvText).toContain('Procedencia,PROPIO,');
-    expect(result.csvText).toContain(',CABALLITOS,');
-    expect(result.csvText).toContain('"LEÓN DE GREIFF, LITERATURA COLOMBIANA, LEÍDO"');
-    expect(result.csvText).toContain('"JOSÉ RESTREPO JARAMILLO, LITERATURA COLOMBIANA, LEÍDO"');
-    expect(result.csvText).toContain(',30000.00,');
-    expect(result.csvText).toContain(',25000.00,');
-    expect(result.csvText).toContain(',15000.00,active\n');
-    expect(result.csvText).toContain('https://example.com/ventarron.jpg,1,VENTARRÓN');
+    const defaultResult = buildCatalogCsv(wb, 'caballitos');
+    expect(defaultResult.fileName).toBe('caballitos_import.csv');
+    expect(defaultResult.count).toBe(1);
+    expect(defaultResult.csvText).not.toContain('LA COLUMNA DE LEO');
+    expect(defaultResult.csvText).toContain('\nventarron,VENTARRÓN,');
+    expect(defaultResult.csvText).toContain('CABALLITOS-00608');
+    expect(defaultResult.csvText).toContain('Procedencia,PROPIO,');
+    expect(defaultResult.csvText).toContain(',CABALLITOS,');
+    expect(defaultResult.csvText).toContain('"JOSÉ RESTREPO JARAMILLO, LITERATURA COLOMBIANA, LEÍDO"');
+    expect(defaultResult.csvText).toContain(',25000.00,');
+    expect(defaultResult.csvText).toContain(',15000.00,active\n');
+    expect(defaultResult.csvText).toContain('https://example.com/ventarron.jpg,1,VENTARRÓN');
+
+    const includeZeroResult = buildCatalogCsv(wb, 'caballitos', { skipThreshold: 0 });
+    expect(includeZeroResult.count).toBe(2);
+    expect(includeZeroResult.csvText).toContain('\nla-columna-de-leo,LA COLUMNA DE LEO,');
+    expect(includeZeroResult.csvText).toContain('CABALLITOS-00599');
+    expect(includeZeroResult.csvText).toContain('"LEÓN DE GREIFF, LITERATURA COLOMBIANA, LEÍDO"');
+    expect(includeZeroResult.csvText).toContain(',30000.00,');
 
     const parsedBooks = catalogs.caballitos.readCatalog(rows);
     const convertedRow = catalogs.caballitos.convertRow(parsedBooks[0], new Set(), new Set());
@@ -170,18 +174,25 @@ describe('catalog conversion', () => {
     expect(virtualResult.csvText).toContain(`,${vendor}-CONSIGNACION-VIRTUAL,`);
   });
 
-  it('skips rows when the quantity is smaller than the configured threshold', () => {
+  it('skips rows when the quantity is zero or smaller than the configured threshold', () => {
     const wb = XLSX.utils.book_new();
     const rows = [
       ['ISBN', 'AÑO', 'CATEGORIA', 'NOMBRE LIBRO', 'AUTOR', 'EDITORIAL', 'CANTIDAD', 'PVP', 'link imagen'],
-      ['9781234567890', '', 'ADMINISTRACION', 'Mi libro', 'Autor X', 'Editorial Y', '3', '12000', 'https://example.com/img.jpg'],
+      ['9781234567890', '', 'ADMINISTRACION', 'Libro con 0', 'Autor X', 'Editorial Y', '0', '12000', 'https://example.com/img.jpg'],
+      ['9781234567891', '', 'ADMINISTRACION', 'Libro con 3', 'Autor X', 'Editorial Y', '3', '12000', 'https://example.com/img.jpg'],
+      ['9781234567892', '', 'ADMINISTRACION', 'Libro con 12', 'Autor X', 'Editorial Y', '12', '12000', 'https://example.com/img.jpg'],
     ];
     const sheet = XLSX.utils.aoa_to_sheet(rows);
     XLSX.utils.book_append_sheet(wb, sheet, 'Catalogo');
 
-    const result = buildCatalogCsv(wb, 'icaro', { skipThreshold: 10 });
-    expect(result.count).toBe(0);
-    expect(result.csvText).toContain('Handle,Title');
+    const result = buildCatalogCsv(wb, 'icaro', { skipThreshold: 12 });
+    expect(result.count).toBe(1);
+    expect(result.csvText).toContain('Libro con 12');
+    expect(result.csvText).not.toContain('Libro con 0');
+    expect(result.csvText).not.toContain('Libro con 3');
+
+    const includeAll = buildCatalogCsv(wb, 'icaro', { skipThreshold: 0 });
+    expect(includeAll.count).toBe(3);
   });
 
   it('exposes all catalog handlers', () => {

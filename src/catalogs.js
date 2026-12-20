@@ -87,16 +87,10 @@ export function toNumber(value, fallback = 0) {
   return Number.isFinite(n) ? n : fallback;
 }
 
-export function hasPositiveNumericQuantity(value) {
-  if (value === null || value === undefined || value === '') return false;
-  const n = toNumber(value, Number.NaN);
-  return Number.isFinite(n) && n > 0;
-}
-
 export function shouldSkipQuantity(value, threshold = 1) {
-  if (!hasPositiveNumericQuantity(value)) return false;
   const safeThreshold = Number.isFinite(threshold) ? Math.max(threshold, 0) : 1;
-  return Number(value) < safeThreshold;
+  const quantity = toNumber(value, 0);
+  return quantity < safeThreshold;
 }
 
 export function escapeHtml(value) {
