@@ -173,6 +173,45 @@ describe('catalog conversion', () => {
     expect(convertedRow['Editorial (product.metafields.book.publisher)']).toBe('AUTORES ANTIOQUEÑOS');
   });
 
+  it('uses PROVEEDOR column for vendor, SKU, handle, origin, and metafield in Caballitos catalog', () => {
+    const wb = XLSX.utils.book_new();
+    const rows = [
+      ['ISBN', 'TITULO', 'AUTOR', 'EDITORIAL', 'CATEGORIA', 'ESTADO', 'PROVEEDOR', 'COSTO', 'PVP', 'CANTIDAD', 'IMAGEN'],
+      ['00700', 'EL CORONEL', 'GARCÍA MÁRQUEZ', 'NORMA', 'NOVELA', 'NUEVO', 'PLANETA', '20000', '45000', '3', ''],
+      ['00701', 'OTRO LIBRO', 'AUTOR Y', 'EDITORIAL Z', 'POESÍA', 'LEIDO', 'Editorial Ábaco', '10000', '20000', '1', ''],
+      ['00702', 'SIN PROVEEDOR', 'AUTOR W', 'EDITORIAL Q', 'ENSAYO', 'NUEVO', '', '10000', '20000', '1', ''],
+    ];
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), 'Catalogo');
+
+    const ownResult = buildCatalogCsv(wb, 'caballitos');
+    expect(ownResult.csvText).toContain(',PLANETA,');
+    expect(ownResult.csvText).toContain('PLANETA-00700');
+    expect(ownResult.csvText).toContain(',Editorial Ábaco,');
+    expect(ownResult.csvText).toContain('EDITORIAL-ABACO-00701');
+    expect(ownResult.csvText).toContain(',CABALLITOS,');
+    expect(ownResult.csvText).toContain('CABALLITOS-00702');
+
+    const consignmentResult = buildCatalogCsv(wb, 'caballitos', { consignmentType: 'consignment' });
+    expect(consignmentResult.csvText).toContain('\nel-coronel-planeta-consig,');
+    expect(consignmentResult.csvText).toContain('PLANETA-00700-CONSIG');
+    expect(consignmentResult.csvText).toContain('Procedencia,CONSIGNACION PLANETA,');
+    expect(consignmentResult.csvText).toContain(',PLANETA-CONSIGNACION,');
+    expect(consignmentResult.csvText).toContain('\notro-libro-editorial-abaco-consig,');
+    expect(consignmentResult.csvText).toContain('EDITORIAL-ABACO-00701-CONSIG');
+
+    const virtualResult = buildCatalogCsv(wb, 'caballitos', { consignmentType: 'virtual' });
+    expect(virtualResult.csvText).toContain('\nel-coronel-planeta-consig-virtual,');
+    expect(virtualResult.csvText).toContain('PLANETA-00700-CONSIG-VIRTUAL');
+    expect(virtualResult.csvText).toContain('Procedencia,CONSIGNACION PLANETA VIRTUAL,');
+    expect(virtualResult.csvText).toContain(',PLANETA-CONSIGNACION-VIRTUAL,');
+
+    const parsedBooks = catalogs.caballitos.readCatalog(rows);
+    const convertedPlaneta = catalogs.caballitos.convertRow(parsedBooks[0], new Set(), new Set());
+    expect(convertedPlaneta['Proveedor (product.metafields.book.vendor)']).toBe('PLANETA');
+    const convertedFallback = catalogs.caballitos.convertRow(parsedBooks[2], new Set(), new Set());
+    expect(convertedFallback['Proveedor (product.metafields.book.vendor)']).toBe('CABALLITOS');
+  });
+
   it.each([
     ['icaro', 'ICARO', 'ICARO-9781234567890-CONSIG', 'ICARO-9781234567890-CONSIG-VIRTUAL', 'mi-libro-icaro-consig', 'mi-libro-icaro-consig-virtual'],
     ['siglo', 'SIGLO', 'SIGLO-9781234567890-CONSIG', 'SIGLO-9781234567890-CONSIG-VIRTUAL', 'libro-del-siglo-siglo-consig', 'libro-del-siglo-siglo-consig-virtual'],

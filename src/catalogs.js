@@ -419,20 +419,23 @@ export const catalogs = {
     },
     convertRow(book, seenHandles, seenSkus, consignmentType = 'none', status = this.status) {
       const title = book.titulo;
+      const vendor = book.proveedor || this.vendor;
+      const vendorSlug = slugify(vendor) || slugify(this.vendor);
+      const skuVendor = vendorSlug.toUpperCase() || this.vendor;
       const isbnDigits = digitsOnly(book.isbn);
       const barcode = isbnDigits;
       const consignmentSuffix = consignmentType === 'virtual' ? 'CONSIG-VIRTUAL' : 'CONSIG';
       const handleBase = [
         slugify(title) || slugify(book.editorial) || 'producto',
-        consignmentType === 'none' ? '' : slugify(this.vendor),
+        consignmentType === 'none' ? '' : vendorSlug,
         consignmentType === 'none' ? '' : consignmentSuffix.toLowerCase(),
       ].filter(Boolean).join('-');
-      const handle = makeUnique(handleBase, seenHandles, isbnDigits.slice(-6) || slugify(book.editorial) || 'caballitos');
+      const handle = makeUnique(handleBase, seenHandles, isbnDigits.slice(-6) || slugify(book.editorial) || vendorSlug || 'caballitos');
       const skuBase = consignmentType === 'none'
-        ? `${this.vendor}-${isbnDigits || slugify(title) || 'CONV'}`
-        : `${this.vendor}-${isbnDigits || slugify(title) || 'CONV'}-${consignmentSuffix}`;
+        ? `${skuVendor}-${isbnDigits || slugify(title) || 'CONV'}`
+        : `${skuVendor}-${isbnDigits || slugify(title) || 'CONV'}-${consignmentSuffix}`;
       const sku = makeUnique(skuBase, seenSkus);
-      const originValue = getOriginValue(consignmentType, this.vendor);
+      const originValue = getOriginValue(consignmentType, vendor);
       const bodyHtml = toBodyHtml(title);
       const seoDescription = cleanText(`${book.autor} ${book.editorial}` || title).slice(0, 320);
       const tags = [book.autor, book.categoria, normalizeConditionTag(book.estado)].filter(Boolean).join(', ');
@@ -442,7 +445,7 @@ export const catalogs = {
         Handle: handle,
         Title: title,
         'Body (HTML)': bodyHtml,
-        Vendor: getVendorName(consignmentType, this.vendor),
+        Vendor: getVendorName(consignmentType, vendor),
         'Product Category': PRODUCT_CATEGORY,
         Type: TYPE,
         Tags: tags,
@@ -468,7 +471,7 @@ export const catalogs = {
         'Páginas (product.metafields.book.pages)': '',
         'Editorial (product.metafields.book.publisher)': book.editorial,
         'Leído (product.metafields.book.read)': isRead,
-        'Proveedor (product.metafields.book.vendor)': this.vendor,
+        'Proveedor (product.metafields.book.vendor)': vendor,
         'Autor (product.metafields.custom.author)': book.autor,
         'Variant Weight Unit': WEIGHT_UNIT,
         'Cost per item': book.costo > 0 ? book.costo.toFixed(2) : '',
