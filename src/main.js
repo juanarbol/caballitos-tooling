@@ -1,9 +1,13 @@
 import './style.css';
 import * as XLSX from 'xlsx';
-import { buildCatalogCsv, validateCatalogSchema, catalogs } from './catalogs';
+import { buildCatalogCsv, validateCatalogSchema, catalogs, DEFAULT_IMAGE_SRC } from './catalogs';
 
 const catalogSelect = document.getElementById('catalogSelect');
 const skipThresholdInput = document.getElementById('skipThresholdInput');
+const defaultImageInput = document.getElementById('defaultImageInput');
+const defaultImagePreview = document.getElementById('defaultImagePreview');
+const defaultImagePlaceholder = document.getElementById('defaultImagePlaceholder');
+const defaultImageError = document.getElementById('defaultImageError');
 const fileInput = document.getElementById('fileInput');
 const convertBtn = document.getElementById('convertBtn');
 const statusBox = document.getElementById('statusBox');
@@ -33,6 +37,77 @@ function getSelectedRadioValue(name, fallback) {
   return selected ? selected.value : fallback;
 }
 
+let defaultImageValid = true;
+let defaultImageTimer = null;
+
+function setDefaultImageError(message) {
+  defaultImageValid = !message;
+  if (message) {
+    defaultImageError.textContent = message;
+    defaultImageError.classList.remove('hidden');
+    defaultImageInput.classList.add('border-red-400', 'focus:border-red-500', 'focus:ring-red-200');
+    defaultImageInput.classList.remove('border-slate-300', 'focus:border-indigo-500', 'focus:ring-indigo-200');
+    defaultImagePreview.classList.add('hidden');
+    defaultImagePlaceholder.classList.remove('hidden');
+  } else {
+    defaultImageError.textContent = '';
+    defaultImageError.classList.add('hidden');
+    defaultImageInput.classList.remove('border-red-400', 'focus:border-red-500', 'focus:ring-red-200');
+    defaultImageInput.classList.add('border-slate-300', 'focus:border-indigo-500', 'focus:ring-indigo-200');
+  }
+}
+
+function updateDefaultImagePreview() {
+  const url = String(defaultImageInput.value || '').trim();
+  if (!url) {
+    setDefaultImageError('');
+    defaultImagePreview.classList.add('hidden');
+    defaultImagePreview.removeAttribute('src');
+    defaultImagePlaceholder.classList.remove('hidden');
+    return;
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    setDefaultImageError('La URL de la imagen por defecto no es válida.');
+    return;
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    setDefaultImageError('La URL debe comenzar con http:// o https://.');
+    return;
+  }
+
+  setDefaultImageError('');
+  defaultImagePreview.classList.remove('hidden');
+  defaultImagePlaceholder.classList.add('hidden');
+  defaultImagePreview.src = url;
+}
+
+defaultImagePreview.addEventListener('load', () => {
+  if (defaultImagePreview.naturalWidth > 0) {
+    setDefaultImageError('');
+    defaultImagePreview.classList.remove('hidden');
+    defaultImagePlaceholder.classList.add('hidden');
+  } else {
+    setDefaultImageError('La URL no devolvió una imagen válida.');
+  }
+});
+
+defaultImagePreview.addEventListener('error', () => {
+  setDefaultImageError('No se pudo cargar la imagen (404 o no es una imagen válida).');
+});
+
+defaultImageInput.addEventListener('input', () => {
+  clearTimeout(defaultImageTimer);
+  defaultImageTimer = setTimeout(updateDefaultImagePreview, 300);
+});
+
+defaultImageInput.addEventListener('change', updateDefaultImagePreview);
+updateDefaultImagePreview();
+
 function getConversionSettings() {
   const catalogKey = catalogSelect.value;
   const catalog = catalogs[catalogKey];
@@ -40,8 +115,9 @@ function getConversionSettings() {
   const skipThreshold = /^-?\d+(\.\d+)?$/.test(rawThreshold) ? Number(rawThreshold) : 1;
   const consignmentType = getSelectedRadioValue('consignmentType', 'virtual');
   const status = getSelectedRadioValue('productStatus', 'draft');
+  const defaultImageSrc = String(defaultImageInput.value || '').trim() || DEFAULT_IMAGE_SRC;
 
-  return { catalogKey, catalog, skipThreshold, consignmentType, status };
+  return { catalogKey, catalog, skipThreshold, consignmentType, status, defaultImageSrc };
 }
 
 function hideStatus() {
@@ -121,6 +197,11 @@ function onConvertClick() {
     return;
   }
 
+  if (!defaultImageValid) {
+    showStatus('error', 'Imagen inválida', 'Corrige la URL de la imagen por defecto antes de convertir.');
+    return;
+  }
+
   hideStatus();
   openConfirmModal(getConversionSettings());
 }
@@ -133,7 +214,7 @@ async function runConversion() {
     return;
   }
 
-  const { catalogKey, catalog, skipThreshold, consignmentType, status } = getConversionSettings();
+  const { catalogKey, catalog, skipThreshold, consignmentType, status, defaultImageSrc } = getConversionSettings();
 
   closeConfirmModal();
   hideStatus();
@@ -156,6 +237,7 @@ async function runConversion() {
       skipThreshold,
       consignmentType,
       status,
+      defaultImageSrc,
     });
     triggerDownload(csvText, fileName);
 

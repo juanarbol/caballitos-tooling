@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { validateCatalogSchema, detectCatalogKey, buildCatalogCsv, catalogs } from './catalogs';
+import { validateCatalogSchema, detectCatalogKey, buildCatalogCsv, catalogs, DEFAULT_IMAGE_SRC, IMAGE_POSITION } from './catalogs';
 import * as XLSX from 'xlsx';
 
 describe('catalog schema validation', () => {
@@ -171,6 +171,28 @@ describe('catalog conversion', () => {
     expect(convertedRow['Leído (product.metafields.book.read)']).toBe('true');
     expect(convertedRow['Proveedor (product.metafields.book.vendor)']).toBe('CABALLITOS');
     expect(convertedRow['Editorial (product.metafields.book.publisher)']).toBe('AUTORES ANTIOQUEÑOS');
+    expect(convertedRow['Image Src']).toBe(DEFAULT_IMAGE_SRC);
+    expect(convertedRow['Image Position']).toBe(1);
+    expect(IMAGE_POSITION).toBe(1);
+  });
+
+  it('uses custom defaultImageSrc when book image is empty and keeps Image Position as 1', () => {
+    const wb = XLSX.utils.book_new();
+    const rows = [
+      ['ISBN', 'TITULO', 'AUTOR', 'EDITORIAL', 'CATEGORIA', 'ESTADO', 'PROVEEDOR', 'COSTO', 'PVP', 'CANTIDAD', 'IMAGEN'],
+      ['00800', 'SIN IMAGEN', 'AUTOR X', 'EDITORIAL Y', 'NOVELA', 'NUEVO', 'CABALLITOS', '', '30000', '1', ''],
+      ['00801', 'CON IMAGEN', 'AUTOR X', 'EDITORIAL Y', 'NOVELA', 'NUEVO', 'CABALLITOS', '', '30000', '1', 'https://example.com/book.jpg'],
+    ];
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), 'Catalogo');
+
+    const defaultRes = buildCatalogCsv(wb, 'caballitos');
+    expect(defaultRes.csvText).toContain(`${DEFAULT_IMAGE_SRC},1,SIN IMAGEN`);
+    expect(defaultRes.csvText).toContain('https://example.com/book.jpg,1,CON IMAGEN');
+
+    const customUrl = 'https://example.com/custom-logo.png';
+    const customRes = buildCatalogCsv(wb, 'caballitos', { defaultImageSrc: customUrl });
+    expect(customRes.csvText).toContain(`${customUrl},1,SIN IMAGEN`);
+    expect(customRes.csvText).toContain('https://example.com/book.jpg,1,CON IMAGEN');
   });
 
   it('uses PROVEEDOR column for vendor, SKU, handle, origin, and metafield in Caballitos catalog', () => {

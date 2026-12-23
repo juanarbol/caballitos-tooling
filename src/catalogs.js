@@ -9,7 +9,8 @@ export const INVENTORY_POLICY = 'deny';
 export const FULFILLMENT_SERVICE = 'manual';
 export const REQUIRES_SHIPPING = 'true';
 export const TAXABLE = 'true';
-export const IMAGE_POSITION = '1';
+export const IMAGE_POSITION = 1;
+export const DEFAULT_IMAGE_SRC = 'https://caballitosdeldiablo.com/cdn/shop/files/logo_crema_63502b17.png';
 export const GIFT_CARD = 'false';
 export const WEIGHT_UNIT = 'kg';
 export const LEIDO = 'false';
@@ -212,10 +213,11 @@ export const catalogs = {
         linkImagen: cleanText(row[idx.linkImagen]),
       }));
     },
-    convertRow(book, seenHandles, seenSkus, consignmentType = 'none', status = this.status) {
+    convertRow(book, seenHandles, seenSkus, consignmentType = 'none', status = this.status, defaultImageSrc = DEFAULT_IMAGE_SRC) {
       const title = book.titulo;
       const isbnDigits = digitsOnly(book.isbn);
       const barcode = isbnDigits;
+      const imageSrc = book.linkImagen || defaultImageSrc;
       const consignmentSuffix = consignmentType === 'virtual' ? 'CONSIG-VIRTUAL' : 'CONSIG';
       const handleBase = [
         slugify(title) || slugify(book.editorial) || 'producto',
@@ -253,8 +255,8 @@ export const catalogs = {
         'Variant Requires Shipping': REQUIRES_SHIPPING,
         'Variant Taxable': TAXABLE,
         'Variant Barcode': barcode,
-        'Image Src': book.linkImagen,
-        'Image Position': book.linkImagen ? IMAGE_POSITION : '',
+        'Image Src': imageSrc,
+        'Image Position': IMAGE_POSITION,
         'Image Alt Text': title,
         'Gift Card': GIFT_CARD,
         'SEO Title': title,
@@ -314,10 +316,11 @@ export const catalogs = {
         resena: cleanText(row[idx.resena]),
       }));
     },
-    convertRow(book, seenHandles, seenSkus, consignmentType = 'none', status = this.status) {
+    convertRow(book, seenHandles, seenSkus, consignmentType = 'none', status = this.status, defaultImageSrc = DEFAULT_IMAGE_SRC) {
       const title = book.titulo;
       const isbnDigits = digitsOnly(book.isbn) || digitsOnly(book.idbarras) || digitsOnly(book.codigo);
       const barcode = digitsOnly(book.idbarras) || isbnDigits;
+      const imageSrc = book.linkImagen || defaultImageSrc;
       const consignmentSuffix = consignmentType === 'virtual' ? 'CONSIG-VIRTUAL' : 'CONSIG';
       const handleBase = [
         slugify(title) || slugify(book.codigo) || 'producto',
@@ -354,8 +357,8 @@ export const catalogs = {
         'Variant Requires Shipping': REQUIRES_SHIPPING,
         'Variant Taxable': TAXABLE,
         'Variant Barcode': barcode,
-        'Image Src': book.linkImagen,
-        'Image Position': book.linkImagen ? IMAGE_POSITION : '',
+        'Image Src': imageSrc,
+        'Image Position': IMAGE_POSITION,
         'Image Alt Text': title,
         'Gift Card': GIFT_CARD,
         'SEO Title': title,
@@ -417,13 +420,14 @@ export const catalogs = {
         linkImagen: cleanText(row[idx.linkImagen]),
       }));
     },
-    convertRow(book, seenHandles, seenSkus, consignmentType = 'none', status = this.status) {
+    convertRow(book, seenHandles, seenSkus, consignmentType = 'none', status = this.status, defaultImageSrc = DEFAULT_IMAGE_SRC) {
       const title = book.titulo;
       const vendor = book.proveedor || this.vendor;
       const vendorSlug = slugify(vendor) || slugify(this.vendor);
       const skuVendor = vendorSlug.toUpperCase() || this.vendor;
       const isbnDigits = digitsOnly(book.isbn);
       const barcode = isbnDigits;
+      const imageSrc = book.linkImagen || defaultImageSrc;
       const consignmentSuffix = consignmentType === 'virtual' ? 'CONSIG-VIRTUAL' : 'CONSIG';
       const handleBase = [
         slugify(title) || slugify(book.editorial) || 'producto',
@@ -462,8 +466,8 @@ export const catalogs = {
         'Variant Requires Shipping': REQUIRES_SHIPPING,
         'Variant Taxable': TAXABLE,
         'Variant Barcode': barcode,
-        'Image Src': book.linkImagen,
-        'Image Position': book.linkImagen ? IMAGE_POSITION : '',
+        'Image Src': imageSrc,
+        'Image Position': IMAGE_POSITION,
         'Image Alt Text': title,
         'Gift Card': GIFT_CARD,
         'SEO Title': title,
@@ -498,6 +502,9 @@ export function buildCatalogCsv(workbook, catalogKey, options = {}) {
     ? options.consignmentType
     : 'none';
   const status = ['active', 'draft'].includes(options.status) ? options.status : 'active';
+  const defaultImageSrc = options.defaultImageSrc !== undefined
+    ? cleanText(options.defaultImageSrc)
+    : DEFAULT_IMAGE_SRC;
 
   const sheet = workbook.Sheets[workbook.SheetNames[0]];
   const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
@@ -511,7 +518,7 @@ export function buildCatalogCsv(workbook, catalogKey, options = {}) {
   for (const book of books) {
     const shouldSkip = catalog.shouldSkip(book, skipThreshold);
     if (shouldSkip) continue;
-    const row = catalog.convertRow(book, seenHandles, seenSkus, consignmentType, status);
+    const row = catalog.convertRow(book, seenHandles, seenSkus, consignmentType, status, defaultImageSrc);
     lines.push(csvRow(projectRow(row, MAIN_HEADER)));
     count += 1;
   }
